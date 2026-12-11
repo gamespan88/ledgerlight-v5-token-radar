@@ -1,9 +1,4 @@
-/* Ledgerlight V5 model — every number on the page is computed here, in the
-   open; the same file is loaded by the dashboard and required by main.ts,
-   so board.json and the screen cannot disagree. Odds: logistic "records a
-   token" over 518 dated peers. Value: Huber log10(cap) on size and chain
-   count, shrunk category + primary-chain offsets; age and 7-day growth
-   failed held-out and stay out. Both judged out-of-fold and walk-forward. */
+/* Ledgerlight V5 model — same file the page loads and main.ts requires. */
 (function (g) {
   'use strict';
   var WRAPPED_CATS = { Bridge: 1, 'Canonical Bridge': 1, 'Liquid Staking': 1,
@@ -21,7 +16,6 @@
     var t = Date.parse(String(p.listed_at).slice(0, 10) + 'T00:00:00Z');
     return isFinite(t) ? Math.max(0, Math.round((asOfMs - t) / DAY)) : null;
   }
-  /* Why a protocol is set aside, mirroring the watchlist rule. */
   function setAsideReason(p) {
     if (hasToken(p)) return 'token recorded';
     if (WRAPPED_CATS[p.category]) return 'wrapped / staked / bridge / CEX';
@@ -36,7 +30,7 @@
       lt: Math.log10(Math.max(1, num(p.tvl_usd, 0))) - 8,
       age: age, ageH1: Math.max(0, age - 1), ageH2: Math.max(0, age - 2),
       ageH4: Math.max(0, age - 4),
-      ch: clip(num(p.change_7d, 0), -40, 40) / 20, /* 7d change, per cent, winsorised ±40pp */
+      ch: clip(num(p.change_7d, 0), -40, 40) / 20, /* 7d change, winsorised ±40pp */
       chains: Math.log1p((p.chains || []).length),
       cat: p.category || 'Uncategorised',
       chainList: (p.chains && p.chains.length) ? p.chains.slice() : ['?'],
@@ -88,8 +82,7 @@
     return sorted[lo] + (sorted[Math.min(lo + 1, sorted.length - 1)] - sorted[lo]) * (at - lo);
   }
 
-  /* Odds: logistic regression, Newton steps, L2 lambda 1. Specs are
-     cumulative term tests. */
+  /* Odds: logistic, Newton, L2 1; specs are cumulative term tests. */
   var ODDS_SPECS = [
     ['No-token age', ['age'], 0, 0, 0],
     ['+ size (log TVL)', ['age', 'lt'], 0, 0, 0],
@@ -176,7 +169,6 @@
       return 1 / (1 + Math.exp(-dot(w, design.x(r))));
     }) };
   }
-  /* Each term judged out-of-fold and walk-forward. */
   function oddsEvidence(train) {
     var y = train.map(function (r) { return r.y; });
     var base = y.reduce(function (a, b) { return a + b; }, 0) / y.length;
@@ -204,16 +196,15 @@
     });
     for (var i = 1; i < out.length; i++)
       out[i].kept = out[i].brier < out[i - 1].brier && out[i].auc > out[i - 1].auc;
-    /* Row 0 is the base rate; shipped is row 7 (multi-chain rate). The
-       placebo after it is a test, not a shipped term. */
+    /* Shipped is row 7; the placebo after it is a test. */
     out.shipped = 7;
     out.tested = ODDS_SPECS.length;
     out.survived = out.slice(1).filter(function (r) { return r.kept; }).length;
     return out;
   }
 
-  /* Value: Huber regression of log10 cap, shrunk offsets.
-     [label, fields, category shrink, chain shrink]. Shipped is row 4. */
+  /* Value: Huber log10 cap, shrunk offsets. Spec: [label, fields, cat,
+     chain shrink]. Shipped is row 4. */
   var VALUE_SPECS = [
     ['Flat multiple of TVL', [], 0, 0],
     ['Size curve (log TVL)', ['lt'], 0, 0],
@@ -321,20 +312,17 @@
         wfMiss: wf.miss, wfRmse: wf.rmse, wfN: wfRows.length, oof: oof };
     });
     for (var i = 1; i < out.length; i++) {
-      /* Size is judged on RMSE (it sets the scale); later terms must cut the
-         median miss without blowing up RMSE. Tests are judged against the
-         shipped spec, not their neighbour. */
+      /* Size on RMSE; later terms must cut the median miss, vs shipped spec. */
       var ref = i <= 4 ? out[i - 1] : out[4];
       out[i].kept = i === 1 ? out[i].rmse < ref.rmse
         : out[i].miss < ref.miss && out[i].rmse < ref.rmse + 0.01;
     }
-    /* Shipped: row 4; age, growth and the placebo failed held-out. */
+    /* Shipped: row 4; age, growth, placebo failed held-out. */
     out.shipped = 4;
     out.tested = VALUE_SPECS.length - 1;
     out.survived = out.slice(1).filter(function (r) { return r.kept; }).length;
     return out;
   }
-  /* Residual quantiles of the shipped value spec: the bands. */
   function residualBands(peers, oof) {
     var resid = peers.map(function (r, i) { return r.logCap - oof[i]; })
       .sort(function (a, b) { return a - b; });
@@ -354,7 +342,6 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  /* Bootstrap rank ranges (seeded refits of both models). */
   function bootstrapRanks(train, peers, rows, rounds) {
     var rand = mulberry(20261114), ranks = rows.map(function () { return []; });
     var oddsSpec = ODDS_SPECS[6], valueSpec = VALUE_SPECS[4];

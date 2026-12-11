@@ -1,6 +1,4 @@
-/* Ledgerlight V5 page. Evidence tables are refitted here from data.js with
-   dashboard/model.js, the same code main.ts ran; the integrity strip
-   re-derives every implied value and compares the total with board.json. */
+/* Ledgerlight V5 page. */
 (function () {
   'use strict';
   var D = window.LEDGER_DATA, M = window.LedgerModel, F = window.LedgerFarm;
@@ -243,9 +241,47 @@
       ' TVL · ' + money(imp) + ' implied · click a row for its detail, peers and farm plan. ' +
       'Gas at typical per-transaction fees on each protocol’s cheapest chain; hands-on ' +
       F.HANDS_H + 'h over ' + F.WEEKS + ' weeks. Drop share ' + pct(F.DROP_SHARE, 1) +
-      ' of implied value is an assumption, printed wherever it is used.</p>' + boardTable(rows);
-    html += courts();
+      ' of implied value is an assumption, printed wherever it is used.</p>' + spotlight() + boardTable(rows);
+    html += workedPlans() + courts();
     return html;
+  }
+  function planCard(r, h3, h2, attr) {
+    var e = r.farm;
+    var plan = F.plan(r).map(function (s, i) {
+      return '<tr><td>' + (i + 1) + '</td><td>' + esc(s.text) +
+        '</td><td class="num">' + (s.tx ? s.tx + ' × $' + e.fee.toFixed(2) : '—') +
+        '</td><td class="num">' + (s.min ? s.min + ' min' : '—') + '</td></tr>';
+    }).join('');
+    return '<div class="card"' + (attr || '') + '><h3>' + h3 + '</h3><h2>' + h2 + '</h2>' +
+      '<table class="steps"><tr><th>Step</th><th>What to do</th>' +
+      '<th class="num">Tx cost</th><th class="num">Time</th></tr>' + plan + '</table>' +
+      '<p>Totals: 17 transactions · ' + money(e.fees) + ' fees · ' + F.HANDS_H +
+      'h hands-on · carry ' + money(e.carry) + ' on a ' + money(F.POSITION) +
+      ' position at 4% over ' + F.WEEKS + ' weeks. Exit trigger is step ' +
+      (r.steps.length - 1) + ': stop adding if TVL falls 20% from ' + money(r.tvl) + '.</p></div>';
+  }
+  function farmNowTop(n) {
+    return D.rows.filter(function (r) { return r.farm.verdict === 'Farm now'; })
+      .sort(function (a, b) { return b.implied - a.implied; }).slice(0, n);
+  }
+  function spotlight() {
+    var top = farmNowTop(1)[0];
+    var e = top.farm;
+    return '<section class="integrity spot"><div><b>Farm now spotlight · #' + top.rank + ' ' +
+      esc(top.name) + '</b> · ' + money(top.implied) + ' implied · net ' + money(e.net) +
+      ' · ' + money(e.netHour) + '/hr on ' + esc(e.chain) + '</div><div>Day 1: fresh wallet, fund ' + money(F.POSITION) + ' + ' +
+      money(Math.max(3, e.fee * 10)) + ' gas, enter at plan size · Weekly ×12: ' +
+      'one qualifying action · Exit: stop if TVL falls 20% from ' + money(top.tvl) +
+      ' · 17 tx · ' + money(e.fees) + ' fees · ' + F.HANDS_H + 'h</div></section>';
+  }
+  function workedPlans() {
+    var picks = [D.rows[0]].concat(farmNowTop(2));
+    return '<section class="plans"><h3>Worked farm plans · three costed examples</h3>' +
+      picks.map(function (r) {
+        return planCard(r, 'Worked plan · #' + r.rank + ' · ' + r.farm.verdict,
+          esc(r.name) + ' · net ' + money(r.farm.net) +
+          ' · ' + money(r.farm.netHour) + '/hr', '');
+      }).join('') + '</section>';
   }
   function scatter(highlight) {
     var W = 560, H = 300, pad = 44;
@@ -295,11 +331,6 @@
       }).join('');
       return '<tr><td>' + pct(share, 1) + '</td>' + cells + '</tr>';
     }).join('');
-    var plan = F.plan(r).map(function (s, i) {
-      return '<tr><td>' + (i + 1) + '</td><td>' + esc(s.text) +
-        '</td><td class="num">' + (s.tx ? s.tx + ' × $' + e.fee.toFixed(2) : '—') +
-        '</td><td class="num">' + (s.min ? s.min + ' min' : '—') + '</td></tr>';
-    }).join('');
     return '<button class="back" id="backBtn">← Back to board</button>' +
       '<div class="detail-head"><div><h2>' + esc(r.name) + badge(r) + '</h2>' +
       '<p>#' + r.rank + ' of ' + D.rows.length + ' by implied value · rank range ' +
@@ -310,14 +341,9 @@
       '<div>if it launches ' + money(r.ifLaunches) + ' × odds ' + pct(r.odds) + '<br>' +
       'P25–P75 ' + money(r.lo50) + '–' + money(r.hi50) + ' · P10–P90 ' +
       money(r.lo80) + '–' + money(r.hi80) + '<br>✓ recomputed in browser</div></div></div>' +
-      '<div class="card" style="margin-top:10px"><h3>Farm plan · ' + r.steps.length + ' steps</h3>' +
-      '<h2>Costed on ' + esc(e.chain) + ', its cheapest chain ($' + e.fee.toFixed(2) + ' per transaction)</h2>' +
-      '<table class="steps"><tr><th>Step</th><th>What to do</th>' +
-      '<th class="num">Tx cost</th><th class="num">Time</th></tr>' + plan + '</table>' +
-      '<p>Totals: 17 transactions · ' + money(e.fees) +
-      ' fees · ' + F.HANDS_H + 'h hands-on · carry ' + money(e.carry) + ' on a ' +
-      money(F.POSITION) + ' position at 4% over ' + F.WEEKS + ' weeks. Exit trigger is step ' +
-      (r.steps.length - 1) + ': stop adding if TVL falls 20% from ' + money(r.tvl) + '.</p></div>' +
+      planCard(r, 'Farm plan · ' + r.steps.length + ' steps',
+        'Costed on ' + esc(e.chain) + ', its cheapest chain ($' + e.fee.toFixed(2) +
+        ' per transaction)', ' style="margin-top:10px"') +
       '<section class="grid2"><div class="card"><h3>How the figure is made</h3>' +
       '<h2>TVL → size curve → category → chain → odds</h2><table>' +
       '<tr><td>TVL</td><td class="num">' + money(r.tvl) + '</td><td>snapshot figure, ' +

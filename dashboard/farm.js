@@ -1,8 +1,6 @@
-/* Ledgerlight V5 farm economics — a costed verdict per row. Modelled drop
-   (an assumption, labelled wherever printed): DROP_SHARE of implied value,
-   split pro-rata against TVL. Fees use typical costs on the cheapest chain;
-   hands-on 45m setup/exit + 10m a week for 12 weeks. Farm now needs $75 net
-   an hour and net above T-bill carry. No points programme is invented. */
+/* Farm economics — costed verdicts. Modelled drop (a labelled assumption):
+   DROP_SHARE of implied value, pro-rata vs TVL. Fees on cheapest chain;
+   2.75h/12 weeks. Farm now: $75 net/hr + carry. */
 (function (g) {
   'use strict';
   var POSITION = 7500, DROP_SHARE = 0.075, WEEKS = 12, HANDS_H = 2.75, HURDLE = 75;
@@ -17,7 +15,6 @@
     });
     return { chain: best || 'its cheapest chain', fee: fee };
   }
-  /* 17 transactions over the plan: fund, enter, 12 weekly, check, exit, sweep. */
   function economics(row, position, dropShare) {
     var pos = position || POSITION, share = dropShare === undefined ? DROP_SHARE : dropShare;
     var cc = cheapestChain(row.chains);
@@ -51,7 +48,6 @@
   function money(v) {
     return '$' + Math.round(v).toLocaleString('en-US');
   }
-  /* Six to eight concrete steps, parameterised by chain, scale and age. */
   function steps(row) {
     var e = economics(row);
     var big = row.tvl >= 5e8, old = row.ageDays !== null && row.ageDays >= 730;
@@ -74,8 +70,7 @@
     out.push('Week 12: log wallet, dates, amounts and transaction hashes, then unwind in reverse order and move funds back to cold storage.');
     return out;
   }
-  /* Costed plan: each step with its transactions and hands-on minutes.
-     Totals reconcile: 17 transactions, 165 minutes (2.75h), 17 x fee. */
+  /* Costed plan: totals reconcile to 17 transactions, 165 minutes, 17 x fee. */
   var PLAN_META = [
     ['set up a fresh wallet', 0, 15], ['verify ', 0, 5], ['fund the wallet', 1, 5],
     ['enter at plan size', 1, 10], ['Weekly x12', 12, 120], ['Weekly: ', 1, 0],
