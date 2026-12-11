@@ -1,0 +1,9 @@
+node_modules/
+out/
+output/
+*.log
+.DS_Store
+__pycache__/
+*.pyc
+snapshot.json
+input/
