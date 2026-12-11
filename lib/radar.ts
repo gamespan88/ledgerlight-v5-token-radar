@@ -1,6 +1,6 @@
-// Ledgerlight V5 data assembly: snapshot in, board + dashboard data out.
-// All modelling lives in dashboard/model.js and dashboard/farm.js, the same
-// files the page loads, so the gate's board and the screen agree by
+// Ledgerlight V5 data assembly: sealed snapshot in, board + dashboard data out.
+// The modelling itself lives in dashboard/model.js and dashboard/farm.js —
+// the very files the page loads — so the gate's board and the screen agree by
 // construction. Deterministic: seeded bootstrap, no clock, no network.
 import { createRequire } from 'node:module';
 
@@ -8,21 +8,21 @@ const require = createRequire(import.meta.url);
 const M = require('../dashboard/model.js');
 const F = require('../dashboard/farm.js');
 
-type Row = Record<string, any>;
+type Rec = Record<string, any>;
 
-export function parseSnapshot(text: string): Row {
+export function parseSealedSnapshot(text: string): Rec {
   const raw = JSON.parse(text);
-  const seen = new Set<string>();
-  const protocols: Row[] = [];
+  const seenSlugs = new Set<string>();
+  const protos: Rec[] = [];
   for (const p of Array.isArray(raw?.protocols) ? raw.protocols : []) {
-    if (!p || typeof p.slug !== 'string' || !p.slug || seen.has(p.slug)) continue;
-    seen.add(p.slug);
-    protocols.push({
+    if (!p || typeof p.slug !== 'string' || !p.slug || seenSlugs.has(p.slug)) continue;
+    seenSlugs.add(p.slug);
+    protos.push({
       slug: p.slug,
       name: typeof p.name === 'string' && p.name ? p.name : p.slug,
       category: typeof p.category === 'string' ? p.category : null,
       chains: Array.isArray(p.chains) ? p.chains.filter((c: any) => typeof c === 'string') : [],
-      tvl_usd: M.num(p.tvl_usd, 0),
+      tvl_usd: M.asNum(p.tvl_usd, 0),
       change_7d: typeof p.change_7d === 'number' && isFinite(p.change_7d) ? p.change_7d : null,
       mcap_usd: typeof p.mcap_usd === 'number' && isFinite(p.mcap_usd) ? p.mcap_usd : null,
       listed_at: typeof p.listed_at === 'string' ? p.listed_at : null,
@@ -31,113 +31,113 @@ export function parseSnapshot(text: string): Row {
     });
   }
   return {
-    as_of: typeof raw?.as_of === 'string' ? raw.as_of : '2026-11-14',
-    floor_usd: M.num(raw?.floor_usd, 50_000_000),
-    protocols,
+    asOf: typeof raw?.as_of === 'string' ? raw.as_of : '2026-11-14',
+    floorUsd: M.asNum(raw?.floor_usd, 50_000_000),
+    protocols: protos,
     watchlist: Array.isArray(raw?.watchlist)
       ? raw.watchlist.filter((s: any) => typeof s === 'string') : [],
   };
 }
 
-export function buildRadar(snapshot: Row): Row {
-  const asOfMs = Date.parse(`${snapshot.as_of}T00:00:00Z`);
-  const protocols: Row[] = snapshot.protocols;
+export function assembleRadar(snapshot: Rec): Rec {
+  const asOfMs = Date.parse(`${snapshot.asOf}T00:00:00Z`);
+  const protos: Rec[] = snapshot.protocols;
   const watch = new Set<string>(snapshot.watchlist);
-  for (const p of protocols) {
-    p._reason = M.setAsideReason(p);
-    p._raw = M.raw(p, asOfMs);
-    p._ageDays = M.ageDays(p, asOfMs);
+  for (const p of protos) {
+    p._aside = M.exclusionReason(p);
+    p._feat = M.features(p, asOfMs);
+    p._age = M.ageInDays(p, asOfMs);
   }
-  const candidates = protocols.filter((p) => p._reason === null || watch.has(p.slug));
-  const train = protocols
-    .filter((p) => p.listed_at && (M.hasToken(p) || p._reason === null))
+  const rankedPool = protos.filter((p) => p._aside === null || watch.has(p.slug));
+  const oddsTrain = protos
+    .filter((p) => p.listed_at && (M.recordsToken(p) || p._aside === null))
     .map((p) => ({
-      slug: p.slug, y: M.hasToken(p) ? 1 : 0, cat: p._raw.cat,
-      age: p._raw.age, ageH1: p._raw.ageH1, ageH2: p._raw.ageH2,
-      ageH4: p._raw.ageH4, lt: p._raw.lt, ch: p._raw.ch,
-      primary: p._raw.primary, chainList: p._raw.chainList,
-      chains: p._raw.chains, slugLen: p._raw.slugLen,
+      slug: p.slug, y: M.recordsToken(p) ? 1 : 0, cat: p._feat.cat,
+      age: p._feat.age, ageH1: p._feat.ageH1, ageH2: p._feat.ageH2,
+      ageH4: p._feat.ageH4, lt: p._feat.lt, ch: p._feat.ch,
+      primary: p._feat.primary, chainList: p._feat.chainList,
+      chains: p._feat.chains, slugLen: p._feat.slugLen,
       listed: Date.parse(`${String(p.listed_at).slice(0, 10)}T00:00:00Z`),
     }));
-  const peers = protocols
-    .filter((p) => M.hasToken(p) && p.mcap_usd > 0 && !M.WRAPPED_CATS[p.category])
+  const valuePeers = protos
+    .filter((p) => M.recordsToken(p) && p.mcap_usd > 0 && !M.WRAPPED_CATEGORIES[p.category])
     .map((p) => ({
-      slug: p.slug, name: p.name, cat: p._raw.cat, tvl: p.tvl_usd, mcap: p.mcap_usd,
-      lt: p._raw.lt, ch: p._raw.ch, age: p._raw.age, chains: p._raw.chains,
-      slugLen: p._raw.slugLen, logCap: Math.log10(p.mcap_usd),
+      slug: p.slug, name: p.name, cat: p._feat.cat, tvl: p.tvl_usd, mcap: p.mcap_usd,
+      lt: p._feat.lt, ch: p._feat.ch, age: p._feat.age, chains: p._feat.chains,
+      slugLen: p._feat.slugLen, logCap: Math.log10(p.mcap_usd),
       listed: Date.parse(`${String(p.listed_at).slice(0, 10)}T00:00:00Z`),
-      primary: p._raw.primary,
+      primary: p._feat.primary,
     }));
 
-  const oddsSpec = M.ODDS_SPECS[6];
-  const valueSpec = M.VALUE_SPECS[4];
-  const oddsEvidence = M.oddsEvidence(train);
-  const valueEvidence = M.valueEvidence(peers);
-  const bands = M.residualBands(peers, valueEvidence[valueEvidence.shipped].oof);
-  const valueFit = M.valueFit(peers, valueSpec);
-  const candRaw = candidates.map((p) => ({ ...p._raw, slug: p.slug }));
-  const odds = M.oddsPredict(train, candRaw, oddsSpec).p;
-  const rankRanges = M.bootstrapRanks(train, peers, candRaw, 100);
+  const oddsTerm = M.ODDS_TERMS[6];
+  const valueTerm = M.VALUE_TERMS[4];
+  const oddsTrials = M.oddsTrials(oddsTrain);
+  const valueTrials = M.valueTrials(valuePeers);
+  const bands = M.fitBands(valuePeers, valueTrials[valueTrials.shipped].oof);
+  const valueFit = M.fitValue(valuePeers, valueTerm);
+  const candFeat = rankedPool.map((p) => ({ ...p._feat, slug: p.slug }));
+  const odds = M.predictOdds(oddsTrain, candFeat, oddsTerm).p;
+  const rankRanges = M.bootstrapRankRanges(oddsTrain, valuePeers, candFeat, 100);
 
-  const peerOof = valueEvidence[valueEvidence.shipped].oof;
-  const rows = candidates.map((p, i) => {
-    const ifLaunches = Math.pow(10, valueFit.predict(candRaw[i]));
+  const peerHeldOut = valueTrials[valueTrials.shipped].oof;
+  const rows = rankedPool.map((p, i) => {
+    const ifLaunches = Math.pow(10, valueFit.predict(candFeat[i]));
     const implied = ifLaunches * odds[i];
-    const catPeers = valueFit.counts[p._raw.cat] || 0;
-    const confidence = catPeers >= 8 && p._ageDays !== null && p.tvl_usd >= snapshot.floor_usd ? 'A'
-      : catPeers >= 4 && p._ageDays !== null ? 'B'
-      : p._ageDays !== null || catPeers >= 2 ? 'C' : 'D';
-    const comps = peers
+    const catPeers = valueFit.counts[p._feat.cat] || 0;
+    const confidence = catPeers >= 8 && p._age !== null && p.tvl_usd >= snapshot.floorUsd ? 'A'
+      : catPeers >= 4 && p._age !== null ? 'B'
+      : p._age !== null || catPeers >= 2 ? 'C' : 'D';
+    const comps = valuePeers
       .map((q, j) => ({
         name: q.name, cat: q.cat, tvl: q.tvl, mcap: q.mcap,
-        dist: Math.abs(q.lt - p._raw.lt) + (q.cat === p._raw.cat ? 0 : 0.35),
-        miss: Math.pow(10, Math.abs(q.logCap - peerOof[j])),
-        heldOut: Math.pow(10, peerOof[j]),
+        dist: Math.abs(q.lt - p._feat.lt) + (q.cat === p._feat.cat ? 0 : 0.35),
+        miss: Math.pow(10, Math.abs(q.logCap - peerHeldOut[j])),
+        heldOut: Math.pow(10, peerHeldOut[j]),
       }))
       .sort((a, b) => a.dist - b.dist)
       .slice(0, 5)
       .map(({ dist, ...rest }) => rest);
-    const row: Row = {
+    const row: Rec = {
       slug: p.slug, name: p.name, category: p.category || 'Uncategorised',
       chains: p.chains, tvl: p.tvl_usd, change7d: p.change_7d,
-      ageDays: p._ageDays, watchlist: watch.has(p.slug),
+      ageDays: p._age, watchlist: watch.has(p.slug),
       tier: watch.has(p.slug) ? 'Watchlist'
-        : p.tvl_usd >= snapshot.floor_usd ? 'Off-list' : 'Early',
+        : p.tvl_usd >= snapshot.floorUsd ? 'Off-list' : 'Early',
       odds: odds[i], ifLaunches, implied,
       lo50: implied * Math.pow(10, bands.p25), hi50: implied * Math.pow(10, bands.p75),
       lo80: implied * Math.pow(10, bands.p10), hi80: implied * Math.pow(10, bands.p90),
       rankRange: rankRanges[i], confidence, catPeers,
-      catOffset: valueFit.offsets[p._raw.cat] || 0,
-      chainOffset: valueFit.chainOffsets[p._raw.primary] || 0,
-      raw: candRaw[i], comps,
+      catOffset: valueFit.offsets[p._feat.cat] || 0,
+      chainOffset: valueFit.chainOffsets[p._feat.primary] || 0,
+      raw: candFeat[i], comps,
     };
-    row.farm = F.economics(row);
-    row.steps = F.steps(row);
+    row.farm = F.farmEconomics(row);
+    row.steps = F.planSteps(row);
     return row;
   });
   rows.sort((a, b) => b.implied - a.implied || (a.slug < b.slug ? -1 : 1));
   rows.forEach((r, i) => { r.rank = i + 1; });
 
   const audit: Record<string, number> = {
-    total: protocols.length, ranked: rows.length,
+    total: protos.length, ranked: rows.length,
     watchlist: rows.filter((r) => r.watchlist).length,
     offList: rows.filter((r) => r.tier === 'Off-list').length,
     early: rows.filter((r) => r.tier === 'Early').length,
-    token: protocols.filter((p) => M.hasToken(p)).length,
-    wrappedCat: protocols.filter((p) => p._reason === 'wrapped / staked / bridge / CEX').length,
-    version: protocols.filter((p) => p._reason === 'version tail').length,
-    wrappedName: protocols.filter((p) => p._reason === 'wrapped / exchange name').length,
+    token: protos.filter((p) => M.recordsToken(p)).length,
+    wrappedCat: protos.filter((p) => p._aside === 'wrapped / staked / bridge / CEX').length,
+    version: protos.filter((p) => p._aside === 'version tail').length,
+    wrappedName: protos.filter((p) => p._aside === 'wrapped / exchange name').length,
   };
-  const neverRanked = protocols
-    .filter((p) => !M.hasToken(p) && p._reason !== null)
+  const neverRanked = protos
+    .filter((p) => !M.recordsToken(p) && p._aside !== null)
     .sort((a, b) => b.tvl_usd - a.tvl_usd)
     .slice(0, 8)
     .map((p) => ({ name: p.name, tvl: p.tvl_usd }));
-  const ledger = protocols.map((p) => ({
+  const ledger = protos.map((p) => ({
     slug: p.slug, name: p.name, category: p.category || 'Uncategorised',
-    tvl: p.tvl_usd, token: M.hasToken(p),
+    tvl: p.tvl_usd, token: M.recordsToken(p),
     verdict: watch.has(p.slug) ? 'Ranked · watchlist'
-      : p._reason === null ? 'Ranked' : `Set aside · ${p._reason}`,
+      : p._aside === null ? 'Ranked' : `Set aside · ${p._aside}`,
   })).sort((a, b) => b.tvl - a.tvl);
   const totalImplied = rows.reduce((s, r) => s + Math.round(r.implied), 0);
   let checksum = 2166136261;
@@ -149,24 +149,24 @@ export function buildRadar(snapshot: Row): Row {
     }
   }
   const data = {
-    asOf: snapshot.as_of, floor: snapshot.floor_usd, audit, neverRanked,
-    rows, train, peers, bands, totalImplied,
+    asOf: snapshot.asOf, floor: snapshot.floorUsd, audit, neverRanked,
+    rows, train: oddsTrain, peers: valuePeers, bands, totalImplied,
     checksum: (checksum >>> 0).toString(16),
     oddsHead: {
-      n: train.length, pos: train.reduce((s, r) => s + r.y, 0),
-      auc: oddsEvidence[oddsEvidence.shipped].auc,
-      brier: oddsEvidence[oddsEvidence.shipped].brier,
-      wfAuc: oddsEvidence[oddsEvidence.shipped].wfAuc,
-      wfBrier: oddsEvidence[oddsEvidence.shipped].wfBrier,
+      n: oddsTrain.length, pos: oddsTrain.reduce((s, r) => s + r.y, 0),
+      auc: oddsTrials[oddsTrials.shipped].auc,
+      brier: oddsTrials[oddsTrials.shipped].brier,
+      wfAuc: oddsTrials[oddsTrials.shipped].wfAuc,
+      wfBrier: oddsTrials[oddsTrials.shipped].wfBrier,
     },
     valueHead: {
-      n: peers.length,
-      miss: valueEvidence[valueEvidence.shipped].miss,
-      rmse: valueEvidence[valueEvidence.shipped].rmse,
-      within4: valueEvidence[valueEvidence.shipped].within4,
-      wfMiss: valueEvidence[valueEvidence.shipped].wfMiss,
-      wfRmse: valueEvidence[valueEvidence.shipped].wfRmse,
-      wfN: valueEvidence[valueEvidence.shipped].wfN,
+      n: valuePeers.length,
+      miss: valueTrials[valueTrials.shipped].miss,
+      rmse: valueTrials[valueTrials.shipped].rmse,
+      within4: valueTrials[valueTrials.shipped].within4,
+      wfMiss: valueTrials[valueTrials.shipped].wfMiss,
+      wfRmse: valueTrials[valueTrials.shipped].wfRmse,
+      wfN: valueTrials[valueTrials.shipped].wfN,
     },
     ledger,
   };
@@ -178,7 +178,7 @@ export function buildRadar(snapshot: Row): Row {
   return { data, boardRows, dataScript: `window.LEDGER_DATA = ${JSON.stringify(data)};\n` };
 }
 
-export function boardIssue(boardRows: Row[], snapshot: Row): string | null {
+export function validateBoard(boardRows: Rec[], snapshot: Rec): string | null {
   if (boardRows.length < 100 || boardRows.length > 4000) return `rows ${boardRows.length}`;
   const slugs = new Set(boardRows.map((r) => r.slug));
   if (slugs.size !== boardRows.length) return 'duplicate slug';
